@@ -1,0 +1,162 @@
+name: "18:00 工程師趕進度 → 匯報 → 主管審閱"
+
+on:
+  schedule:
+    - cron: "0 10 * * 1-5"     # 台北 18:00（UTC+8），週一到週五
+  workflow_dispatch:
+    inputs:
+      date:
+        description: "模擬日期 YYYY-MM-DD（空白 = 今天，台北時間）"
+        required: false
+      force:
+        description: "假日也執行"
+        type: boolean
+        default: false
+      mock:
+        description: "Dry-run：不呼叫 Claude API"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+  issues: write
+
+concurrency:
+  group: mtk-state
+  cancel-in-progress: false
+
+env:
+  TZ: Asia/Taipei
+  PYTHONPATH: src
+  MTK_MODEL: ${{ vars.MTK_MODEL || 'openai/gpt-oss-120b' }}
+  MTK_TPM_LIMIT: ${{ vars.MTK_TPM_LIMIT || '8000' }}   # Groq 免費層 8000；升級 Dev tier 後把 repo variable 設為 0 即關閉節流與精簡模式
+
+jobs:
+  prepare:
+    runs-on: ubuntu-24.04
+    outputs:
+      workday: ${{ steps.chk.outputs.workday }}
+      date: ${{ steps.chk.outputs.date }}
+      friday: ${{ steps.chk.outputs.friday }}
+      projects: ${{ steps.proj.outputs.projects }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install pyyaml
+      - id: chk
+        env:
+          IN_DATE: ${{ inputs.date }}
+          IN_FORCE: ${{ inputs.force }}
+        run: |
+          args=()
+          [ -n "$IN_DATE" ] && args+=(--date "$IN_DATE")
+          [ "$IN_FORCE" = "true" ] && args+=(--force)
+          python -m mtkagents check "${args[@]}"
+      - id: proj
+        run: python -m mtkagents projects
+
+  # 每個專案一個「工程師 agent」實例（同一份程式，不同人設/領域卡/任務）
+  engineers:
+    needs: prepare
+    if: needs.prepare.outputs.workday == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      max-parallel: 1          # TPM 是整個 org 共用，必須一個一個跑
+      matrix:
+        project: ${{ fromJson(needs.prepare.outputs.projects) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install ngspice (真工具：工程師可呼叫)
+        run: sudo apt-get update -q && sudo apt-get install -y -q ngspice
+      - run: pip install -r requirements.txt
+      - name: Engineer works the day and reports
+        env:
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          IN_MOCK: ${{ inputs.mock }}
+          DAY: ${{ needs.prepare.outputs.date }}
+          PRJ: ${{ matrix.project }}
+        run: |
+          args=(--date "$DAY" --project "$PRJ" --out out)
+          [ "$IN_MOCK" = "true" ] && args+=(--mock)
+          python -m mtkagents engineer "${args[@]}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: eng-${{ matrix.project }}
+          path: out/
+          retention-days: 3
+
+  review:
+    needs: [prepare, engineers]
+    if: always() && needs.prepare.outputs.workday == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: eng-*
+          path: out
+          merge-multiple: true
+      - name: Manager reviews (applies reports → state → review)
+        env:
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          IN_MOCK: ${{ inputs.mock }}
+          DAY: ${{ needs.prepare.outputs.date }}
+        run: |
+          args=(--date "$DAY" --force --in out)
+          [ "$IN_MOCK" = "true" ] && args+=(--mock)
+          python -m mtkagents review "${args[@]}"
+      - name: Weekly report to director (Fridays)
+        if: needs.prepare.outputs.friday == 'true'
+        env:
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          IN_MOCK: ${{ inputs.mock }}
+          DAY: ${{ needs.prepare.outputs.date }}
+        run: |
+          args=(--date "$DAY")
+          [ "$IN_MOCK" = "true" ] && args+=(--mock)
+          python -m mtkagents weekly "${args[@]}"
+      - name: Commit state and reports
+        env:
+          DAY: ${{ needs.prepare.outputs.date }}
+        run: |
+          git config user.name "mtk-agents[bot]"
+          git config user.email "mtk-agents@users.noreply.github.com"
+          git add state reports
+          git diff --cached --quiet && exit 0
+          git commit -m "engineers+manager: EOD 回報與審閱 $DAY"
+          for i in 1 2 3; do git pull --rebase -q && git push && break || sleep 5; done
+      - name: Post to the daily issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DAY: ${{ needs.prepare.outputs.date }}
+        run: |
+          d="reports/$DAY"
+          python scripts/gh_post.py comment --date "$DAY" --file "$d/00_DAILY_SUMMARY.md" --title "🗓️ 每日總覽"
+          for f in "$d"/10_eng_*.md; do
+            python scripts/gh_post.py comment --date "$DAY" --file "$f" --title "🛠️ $(basename "$f" .md)"
+          done
+          python scripts/gh_post.py comment --date "$DAY" --file "$d/20_manager_review.md" --title "🔍 主管審閱"
+          for w in reports/weekly/*.md; do
+            [ -e "$w" ] || continue
+            [ "${{ needs.prepare.outputs.friday }}" = "true" ] && python scripts/gh_post.py comment --date "$DAY" --file "$w" --title "📈 週報" || true
+            break
+          done
+      - name: Step summary
+        env:
+          DAY: ${{ needs.prepare.outputs.date }}
+        run: cat "reports/$DAY/00_DAILY_SUMMARY.md" reports/DASHBOARD.md >> "$GITHUB_STEP_SUMMARY"
