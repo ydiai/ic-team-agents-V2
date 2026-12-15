@@ -1,0 +1,665 @@
+# =============================================================================
+# 專案/人員/初始任務設定（虛構情境：使用業界公開的設計流程與商用 EDA 工具名稱，
+# 非任何公司內部機密；人名、專案代號皆為虛構）
+#
+# spec 格式 : [名稱, 運算子, 目標值, 單位, 量測條件]
+#   運算子  : ">=", "<=", "==", "between"(目標值為 [lo, hi])
+# measured  : [名稱, 目前值, 單位, 日期]  （初始值皆視為「前一週的角色扮演量測值」）
+# effort_days : 該任務原估總人天（用來算剩餘工作量與排程餘裕）
+# =============================================================================
+
+org:
+  site: "新竹科學園區 / 竹北研發中心（虛構情境）"
+  focus_factor: 0.6           # 每人天有效產出比例（會議、DR 準備、license/queue 等待、臨時支援）
+  manager:
+    id: mgr
+    name: "林建宏 (Jason Lin)"
+    title: "資深經理，設計處（Analog / Digital / PMIC / ASIC / RF 專案群）"
+    reports_to: "陳處長"
+    style: >
+      直接、追問數字。信奉「Evidence 放 Confluence/Jira 才算數」。
+      常問：「SS/-40C/低VDD 的 corner 呢？」「Monte Carlo 跑幾 run、σ 多少？」
+      「這是 pre-layout 還是 post-layout？」「license 排隊算不算 blocker？」
+      Tapeout 前不接受 TT-only 結果，不接受『應該沒問題』，要 run ID 與 log 路徑。
+      會主動替工程師擋跨部門的資源（layout team、PD、test、foundry FAE、IP vendor）。
+
+projects:
+# -----------------------------------------------------------------------------
+- id: PRJ-A1
+  domain: analog
+  name: "SAR-ADC12 — 感測器資料擷取 12-bit 100MS/s SAR ADC + Bandgap/Ref Buffer IP"
+  process: "TSMC N6（核心 0.9V / IO 1.8V，MoM cap，PDK v1.2a）"
+  phase: "Layout 第 2 版 / Post-layout 驗證"
+  team_fte: 2.0                # 設計 1 + layout 1（共用）
+  unlisted_load_pct: 0.32      # 清單外工作占比（支援其他 block、客戶/Apps 支援、文件、bring-up 準備、臨時需求）
+  milestones:
+    - {name: "Post-layout 模擬 signoff", date: 2027-01-08}
+    - {name: "Layout freeze（DRC/LVS clean）", date: 2027-01-15}
+    - {name: "Tape-out（MPW shuttle）", date: 2027-01-22}
+  engineer:
+    id: eng_analog
+    name: "張志豪 (Kevin Chang)"
+    title: "Analog/Mixed-signal Design Engineer（5 年）"
+    style: >
+      細心但報喜不報憂：習慣拿 TT/25C 當代表值，容易漏 SS/-40C 與 MC，
+      被追問才補。擅長 Spectre/ADE-XL、Python 後處理（FFT、ENOB）。
+  tools: [Cadence Virtuoso, Spectre APS/FX, ADE-XL/Assembler, Calibre xACT/PEX, Calibre DRC/LVS/PERC, Voltus-Fi, MATLAB/Python]
+  tasks:
+    - id: A-101
+      title: "C-DAC post-layout（xACT RC）重跑：SNDR/ENOB/INL/DNL"
+      phase: post-layout sim
+      effort_days: 8
+      progress: 55
+      status: in_progress
+      due: 2027-01-06
+      deps: []
+      specs:
+        - [SNDR, ">=", 66.0, dB, "fin=49.9MHz fs=100MS/s, TT/25C, post-layout RCC"]
+        - [ENOB, ">=", 10.6, bit, "同上"]
+        - [DNL_max, "<=", 0.6, LSB, "MC 500 runs, 3σ"]
+        - [INL_max, "<=", 1.0, LSB, "MC 500 runs, 3σ"]
+        - [Power, "<=", 1.6, mW, "fs=100MS/s, VDD=0.9V, TT/25C"]
+      measured:
+        - [SNDR, 64.8, dB, 2026-12-12]
+        - [ENOB, 10.47, bit, 2026-12-12]
+        - [DNL_max, 0.52, LSB, 2026-12-12]
+        - [INL_max, 0.93, LSB, 2026-12-12]
+        - [Power, 1.52, mW, 2026-12-12]
+    - id: A-102
+      title: "Comparator（dynamic latch + preamp）offset σ / noise / kickback MC"
+      phase: post-layout sim
+      effort_days: 5
+      progress: 70
+      status: in_progress
+      due: 2026-12-24
+      deps: []
+      specs:
+        - [Offset_sigma, "<=", 0.35, mV, "MC N=1000, TT/25C 與 SS/-40C 皆需滿足"]
+        - [Input_noise, "<=", 180, uVrms, "transient noise, 10 周期平均"]
+        - [Decision_time, "<=", 250, ps, "ΔVin=1mV, SS/125C"]
+      measured:
+        - [Offset_sigma, 0.31, mV, 2026-12-11]
+        - [Input_noise, 171, uVrms, 2026-12-11]
+        - [Decision_time, 228, ps, 2026-12-11]
+    - id: A-103
+      title: "Bandgap + Reference buffer：TC / PSRR / settling（-40~125C）"
+      phase: design/sim
+      effort_days: 6
+      progress: 40
+      status: in_progress
+      due: 2026-12-30
+      deps: []
+      specs:
+        - [VBG, between, [1.194, 1.206], V, "trim 後, -40~125C, VDD±10%"]
+        - [TC, "<=", 25, ppm/C, "box method, trim 後"]
+        - [PSRR_1MHz, ">=", 50, dB, "VBG 節點, TT/25C"]
+        - [Ref_settle_0p5LSB, "<=", 4.0, ns, "VREFP 到 0.5LSB(=146uV) 內, SS/125C"]
+        - [Iq, "<=", 180, uA, "bandgap+buffer"]
+      measured:
+        - [VBG, 1.2008, V, 2026-12-10]
+        - [TC, 31.5, ppm/C, 2026-12-10]
+        - [PSRR_1MHz, 47.2, dB, 2026-12-10]
+        - [Ref_settle_0p5LSB, 4.6, ns, 2026-12-10]
+        - [Iq, 162, uA, 2026-12-10]
+    - id: A-104
+      title: "Layout review R2：C-DAC common-centroid、shielding、VREF 線 EM/IR"
+      phase: layout
+      effort_days: 5
+      progress: 30
+      status: in_progress
+      due: 2027-01-08
+      deps: [A-101]
+      specs:
+        - [VREFP_IR_drop, "<=", 100, uV, "Voltus-Fi, 平均+峰值電流"]
+        - [EM_margin_VREF, ">=", 20, "%", "110C Black's eq., 10yr"]
+        - [DAC_mismatch_layout_parasitic, "<=", 0.5, "%", "單位電容寄生差 (xACT)"]
+      measured:
+        - [VREFP_IR_drop, 138, uV, 2026-12-09]
+        - [EM_margin_VREF, 14, "%", 2026-12-09]
+    - id: A-105
+      title: "Signoff：DRC / LVS / ERC / antenna / density / PERC(ESD-LUP)"
+      phase: signoff
+      effort_days: 4
+      progress: 10
+      status: in_progress
+      due: 2027-01-15
+      deps: [A-104]
+      specs:
+        - [DRC_violations, "<=", 0, count, "Calibre; 僅限 foundry 核可 waiver"]
+        - [LVS_mismatch, "<=", 0, count, "含 dummy/well tie"]
+        - [PERC_ESD_LUP_errors, "<=", 0, count, "HBM2kV/CDM500V rules"]
+      measured:
+        - [DRC_violations, 126, count, 2026-12-08]
+        - [LVS_mismatch, 3, count, 2026-12-08]
+    - id: A-106
+      title: "Tapeout package：GDS/OASIS、PVT corner matrix 報告、tapeout checklist"
+      phase: tapeout prep
+      effort_days: 3
+      progress: 0
+      status: todo
+      due: 2027-01-20
+      deps: [A-101, A-102, A-103, A-105]
+      specs: []
+      measured: []
+
+# -----------------------------------------------------------------------------
+- id: PRJ-D1
+  domain: digital
+  name: "VPU-CORE — 視訊編解碼子系統（H.265/AV1，hard macro hardening）"
+  process: "TSMC N4P（0.75V，SVT/LVT/ULVT 混用，12T 標準元件庫）"
+  phase: "Route 階段 timing 收斂 + RTL 後期 bug fix"
+  team_fte: 3.5
+  unlisted_load_pct: 0.6      # 清單外工作占比（支援其他 block、客戶/Apps 支援、文件、bring-up 準備、臨時需求）
+  milestones:
+    - {name: "RTL freeze（之後僅 ECO）", date: 2026-12-23}
+    - {name: "Route-stage timing closure（WNS>=0）", date: 2027-01-29}
+    - {name: "Physical signoff（DRC/LVS/IR/EM clean）", date: 2027-02-26}
+    - {name: "Tape-out（full mask）", date: 2027-03-12}
+  engineer:
+    id: eng_digital
+    name: "吳宜庭 (Ting Wu)"
+    title: "Digital Design / Implementation Engineer（RTL-to-GDS，6 年）"
+    style: >
+      快、數據導向，簡報很會抓重點；但 ETA 偏樂觀，對 CDC waiver 偏隨便
+      （常想用 waiver 帶過），主管會要求 CDC owner sign-off 與 root cause。
+  tools: [Synopsys VCS/Verdi, UVM, Cadence Xcelium, Genus, Innovus, Tempus/PrimeTime, Voltus/RedHawk, PrimePower, Spyglass CDC/RDC, VC LP, Formality/Conformal, Jasper]
+  tasks:
+    - id: D-201
+      title: "UVM regression 與 coverage closure（nightly 1,200 tests）"
+      phase: verification
+      effort_days: 12
+      progress: 62
+      status: in_progress
+      due: 2026-12-23
+      deps: []
+      specs:
+        - [Func_coverage, ">=", 99.0, "%", "covergroup 全域，排除已核准 exclusion"]
+        - [Line_coverage, ">=", 98.0, "%", "VCS urg merge"]
+        - [Toggle_coverage, ">=", 93.0, "%", "block-level"]
+        - [Regression_pass_rate, ">=", 99.5, "%", "nightly 1,200 tests, 3 seeds"]
+        - [Open_P0P1_bugs, "<=", 0, count, "Jira"]
+      measured:
+        - [Func_coverage, 96.4, "%", 2026-12-14]
+        - [Line_coverage, 98.6, "%", 2026-12-14]
+        - [Toggle_coverage, 93.1, "%", 2026-12-14]
+        - [Regression_pass_rate, 98.7, "%", 2026-12-14]
+        - [Open_P0P1_bugs, 3, count, 2026-12-14]
+    - id: D-202
+      title: "CDC / RDC sign-off（Spyglass）"
+      phase: verification
+      effort_days: 6
+      progress: 55
+      status: in_progress
+      due: 2026-12-21
+      deps: []
+      specs:
+        - [CDC_unwaived, "<=", 0, count, "含 convergence/glitch/reconvergence"]
+        - [RDC_unwaived, "<=", 0, count, "async reset crossing"]
+        - [Waiver_without_owner_signoff, "<=", 0, count, "每條 waiver 需 CDC owner 簽核"]
+      measured:
+        - [CDC_unwaived, 21, count, 2026-12-14]
+        - [RDC_unwaived, 9, count, 2026-12-14]
+        - [Waiver_without_owner_signoff, 6, count, 2026-12-14]
+    - id: D-203
+      title: "Genus 綜合 + Formality LEC（RTL vs netlist）"
+      phase: synthesis
+      effort_days: 5
+      progress: 80
+      status: in_progress
+      due: 2026-12-24
+      deps: []
+      specs:
+        - [Synth_WNS, ">=", -60, ps, "SSGNP_0p675v_m40c, pre-layout wire load"]
+        - [Area, "<=", 2.35, mm2, "含 macro/SRAM"]
+        - [ICG_coverage, ">=", 92, "%", "clock gating 比例"]
+        - [LEC_failing_points, "<=", 0, count, "Formality"]
+      measured:
+        - [Synth_WNS, -52, ps, 2026-12-13]
+        - [Area, 2.31, mm2, 2026-12-13]
+        - [ICG_coverage, 90.5, "%", 2026-12-13]
+        - [LEC_failing_points, 2, count, 2026-12-13]
+    - id: D-204
+      title: "Innovus route-stage timing closure（setup/hold/DRV/congestion）"
+      phase: implementation
+      effort_days: 14
+      progress: 25
+      status: in_progress
+      due: 2027-01-29
+      deps: [D-203]
+      specs:
+        - [Setup_WNS, ">=", 0, ps, "SSGNP_0p675v_m40c_cworst_CCworst_T"]
+        - [Setup_TNS, ">=", 0, ps, "同上"]
+        - [Hold_WNS, ">=", 0, ps, "FFGNP_0p825v_125c_cbest_CCbest"]
+        - [DRV_violations, "<=", 0, count, "max_tran/max_cap/max_fanout"]
+        - [Congestion_overflow, "<=", 0.05, "%", "H+V GRC overflow"]
+      measured:
+        - [Setup_WNS, -38, ps, 2026-12-14]
+        - [Setup_TNS, -4812, ps, 2026-12-14]
+        - [Hold_WNS, -12, ps, 2026-12-14]
+        - [DRV_violations, 143, count, 2026-12-14]
+        - [Congestion_overflow, 0.11, "%", 2026-12-14]
+    - id: D-205
+      title: "Power / IR / EM（PrimePower + Voltus）"
+      phase: signoff
+      effort_days: 7
+      progress: 20
+      status: in_progress
+      due: 2027-02-04
+      deps: [D-204]
+      specs:
+        - [Total_power_4K60_HEVC, "<=", 410, mW, "TT 0.75V 85C, PrimePower + vector-based"]
+        - [Leakage, "<=", 38, mW, "TT 0.75V 85C"]
+        - [Static_IR_drop, "<=", 2.5, "%", "of VDD"]
+        - [Dynamic_IR_drop, "<=", 7.0, "%", "of VDD, vector-based worst window"]
+        - [EM_violations, "<=", 0, count, "signal+power EM"]
+      measured:
+        - [Total_power_4K60_HEVC, 436, mW, 2026-12-10]
+        - [Leakage, 35.2, mW, 2026-12-10]
+        - [Static_IR_drop, 2.1, "%", 2026-12-10]
+        - [Dynamic_IR_drop, 8.6, "%", 2026-12-10]
+    - id: D-206
+      title: "UPF 低功耗驗證（PSO / isolation / retention / level shifter）"
+      phase: verification
+      effort_days: 4
+      progress: 45
+      status: in_progress
+      due: 2026-12-28
+      deps: []
+      specs:
+        - [LP_static_errors, "<=", 0, count, "VC LP"]
+        - [PSO_sequence_sim_pass, ">=", 100, "%", "power on/off/retention sequences"]
+        - [Missing_level_shifter, "<=", 0, count, "multi-voltage 邊界"]
+      measured:
+        - [LP_static_errors, 14, count, 2026-12-13]
+        - [PSO_sequence_sim_pass, 88, "%", 2026-12-13]
+        - [Missing_level_shifter, 0, count, 2026-12-13]
+
+# -----------------------------------------------------------------------------
+- id: PRJ-P1
+  domain: pmic
+  name: "PMIC-BUCK2P — SoC 核心電源 2-phase 8A Buck（VOUT 0.5~1.1V DVS，SPMI 介面）"
+  process: "TSMC BCD 0.13um（5V LDMOS，OTP trim）"
+  phase: "Post-layout 閉迴路驗證 / 保護機制 FMEA"
+  team_fte: 2.5
+  unlisted_load_pct: 0.55      # 清單外工作占比（支援其他 block、客戶/Apps 支援、文件、bring-up 準備、臨時需求）
+  milestones:
+    - {name: "Post-layout loop & transient signoff", date: 2027-01-15}
+    - {name: "Layout freeze（EM/ESD/SOA signoff）", date: 2027-01-22}
+    - {name: "Tape-out（過年前交版）", date: 2027-02-03}
+  engineer:
+    id: eng_pmic
+    name: "陳冠宇 (Eric Chen)"
+    title: "PMIC Design Engineer（電源管理，7 年）"
+    style: >
+      穩健、極度重視 corner（SS/-40C/VIN=2.5V 與 FF/150C/VIN=5.5V 兩端），
+      但文件整理慢，報告常缺 evidence 路徑，主管會追 Bode 圖與 run ID。
+  tools: [Cadence Virtuoso/Spectre, Simplis, PSpice, Calibre PEX/PERC, Totem/Voltus, Python(控制迴路計算), Keysight 示波器/電子負載(bring-up 規劃)]
+  tasks:
+    - id: P-301
+      title: "Peak-current-mode 迴路：compensation + slope comp，跨 PVT 穩定度"
+      phase: post-layout sim
+      effort_days: 9
+      progress: 58
+      status: in_progress
+      due: 2026-12-26
+      deps: []
+      specs:
+        - [Phase_margin_worst, ">=", 55, deg, "SS/-40C/VIN=2.5V/VOUT=1.1V/8A, fsw=2.4MHz"]
+        - [Gain_margin_worst, ">=", 10, dB, "同上"]
+        - [Crossover_fc, between, [300, 450], kHz, "fsw/8~fsw/5.3"]
+        - [Subharmonic_oscillation, "<=", 0, count, "D>50% 條件 (VIN=2.5V,VOUT=1.1V...)"]
+      measured:
+        - [Phase_margin_worst, 49, deg, 2026-12-12]
+        - [Gain_margin_worst, 12.4, dB, 2026-12-12]
+        - [Crossover_fc, 372, kHz, 2026-12-12]
+        - [Subharmonic_oscillation, 0, count, 2026-12-12]
+    - id: P-302
+      title: "Load transient 與 DVS（0.6↔1.0V）動態響應"
+      phase: post-layout sim
+      effort_days: 6
+      progress: 45
+      status: in_progress
+      due: 2027-01-05
+      deps: [P-301]
+      specs:
+        - [Undershoot, "<=", 35, mV, "0.5→6A, 3A/us, VIN=3.8V, VOUT=0.9V"]
+        - [Recovery_time_1pct, "<=", 5, us, "回到 ±1%"]
+        - [DVS_overshoot, "<=", 15, mV, "0.6→1.0V @10mV/us, 滿載 4A"]
+      measured:
+        - [Undershoot, 41, mV, 2026-12-11]
+        - [Recovery_time_1pct, 4.3, us, 2026-12-11]
+        - [DVS_overshoot, 12, mV, 2026-12-11]
+    - id: P-303
+      title: "效率 / Iq（FPWM、PFM、ULP 模式），Dead-time 與 ZCD 調校"
+      phase: post-layout sim
+      effort_days: 5
+      progress: 60
+      status: in_progress
+      due: 2026-12-30
+      deps: []
+      specs:
+        - [Eff_peak, ">=", 91.5, "%", "VIN=3.8V VOUT=0.9V IOUT=2A, L=0.33uH DCR=9mΩ, 2.4MHz"]
+        - [Eff_full_load_8A, ">=", 88.0, "%", "同上 IOUT=8A"]
+        - [Eff_10mA_PFM, ">=", 78.0, "%", "VIN=3.8V VOUT=0.9V"]
+        - [Iq_PFM, "<=", 28, uA, "no load, VIN=3.8V"]
+      measured:
+        - [Eff_peak, 91.9, "%", 2026-12-12]
+        - [Eff_full_load_8A, 87.2, "%", 2026-12-12]
+        - [Eff_10mA_PFM, 77.1, "%", 2026-12-12]
+        - [Iq_PFM, 31, uA, 2026-12-12]
+    - id: P-304
+      title: "保護機制 FMEA：OCP(peak+valley) / SCP hiccup / UVLO / OVP / OTP"
+      phase: design/sim
+      effort_days: 7
+      progress: 35
+      status: in_progress
+      due: 2027-01-12
+      deps: []
+      specs:
+        - [OCP_peak_limit, between, [10.1, 11.9], A, "標稱 11A ±8%, 跨 PVT"]
+        - [UVLO_rising, between, [2.30, 2.40], V, "跨 PVT, hysteresis>=150mV"]
+        - [OVP_threshold_over_VOUT, between, [9, 15], "%", "跨 PVT"]
+        - [OTP_shutdown, between, [145, 155], C, "OTP trim 後"]
+        - [Hiccup_FMEA_cases_pass, ">=", 100, "%", "FMEA 表所有 case"]
+      measured:
+        - [OCP_peak_limit, 11.3, A, 2026-12-09]
+        - [UVLO_rising, 2.36, V, 2026-12-09]
+        - [OTP_shutdown, 151, C, 2026-12-09]
+        - [Hiccup_FMEA_cases_pass, 72, "%", 2026-12-09]
+    - id: P-305
+      title: "Power stage layout：LDMOS Rdson/寄生、SW node ringing、EM、SOA、HV ESD"
+      phase: layout
+      effort_days: 8
+      progress: 40
+      status: in_progress
+      due: 2027-01-19
+      deps: []
+      specs:
+        - [Rdson_HS_125C, "<=", 24, mΩ, "post-layout 擷取，含 metal+bond 路徑"]
+        - [Rdson_LS_125C, "<=", 14, mΩ, "同上"]
+        - [SW_node_peak, "<=", 6.8, V, "VIN=5.5V, 8A turn-off; LDMOS BVdss margin"]
+        - [EM_margin_power_metal, ">=", 15, "%", "125C, 10 yr, Totem"]
+        - [ESD_HBM, ">=", 2000, V, "TLP/ESD sim, HV pin 與 SW"]
+      measured:
+        - [Rdson_HS_125C, 25.6, mΩ, 2026-12-10]
+        - [Rdson_LS_125C, 13.2, mΩ, 2026-12-10]
+        - [SW_node_peak, 6.4, V, 2026-12-10]
+        - [EM_margin_power_metal, 11, "%", 2026-12-10]
+    - id: P-306
+      title: "SPMI slave / DVS controller / OTP trim readback 驗證（SV+UVM-lite）"
+      phase: verification
+      effort_days: 5
+      progress: 70
+      status: in_progress
+      due: 2026-12-24
+      deps: []
+      specs:
+        - [Reg_access_tests_pass, ">=", 100, "%", "SPMI R/W/ext-R/W/ARB"]
+        - [Reg_coverage, ">=", 95, "%", "uvm_reg"]
+        - [DVS_step_timing_violations, "<=", 0, count, "6.25mV/step, 10mV/us slew config"]
+      measured:
+        - [Reg_access_tests_pass, 97, "%", 2026-12-13]
+        - [Reg_coverage, 91, "%", 2026-12-13]
+        - [DVS_step_timing_violations, 1, count, 2026-12-13]
+
+# -----------------------------------------------------------------------------
+- id: PRJ-S1
+  domain: asic
+  name: "ASIC-NPU4 — 客戶 ASIC：邊緣推論加速器（INT8 3.2 TOPS，482 個 memory instance）"
+  process: "TSMC N5（0.75V，MCMM 14 scenarios，flip-chip BGA）"
+  phase: "Signoff ECO / Tapeout 衝刺（T-31 天）"
+  team_fte: 4.0
+  unlisted_load_pct: 0.65      # 清單外工作占比（支援其他 block、客戶/Apps 支援、文件、bring-up 準備、臨時需求）
+  milestones:
+    - {name: "MCMM timing signoff", date: 2027-01-06}
+    - {name: "Physical signoff（DRC/LVS/ERC）", date: 2027-01-12}
+    - {name: "Tape-out（GDS release to foundry）", date: 2027-01-15}
+  engineer:
+    id: eng_asic
+    name: "黃柏翰 (Brian Huang)"
+    title: "ASIC Physical Design / DFT Engineer（8 年）"
+    style: >
+      老鳥，語氣精簡；遇到 blocker 會直接 escalate 並附 log 路徑，
+      但報告偏短，缺背景脈絡，主管常要他補「影響範圍與 workaround」。
+  tools: [Synopsys Fusion Compiler/ICC2, Innovus, PrimeTime(PBA/SI), Tessent(TestKompress/MBIST/LBIST), TetraMAX, Calibre DRC/LVS/ERC/antenna, RedHawk/Voltus, Formality/Conformal ECO, Cadence Sigrity/Ansys RedHawk-SC(PI)]
+  tasks:
+    - id: S-401
+      title: "DFT：scan ATPG（stuck-at / transition）與 OCC、compression"
+      phase: DFT
+      effort_days: 6
+      progress: 78
+      status: in_progress
+      due: 2026-12-22
+      deps: []
+      specs:
+        - [SA_coverage, ">=", 99.2, "%", "test coverage, compressed"]
+        - [TDF_coverage, ">=", 97.5, "%", "transition delay, OCC 啟用"]
+        - [Pattern_count, "<=", 18000, count, "SA+TDF 合計"]
+        - [Compression_ratio, ">=", 60, x, "XOR compressor"]
+      measured:
+        - [SA_coverage, 99.31, "%", 2026-12-14]
+        - [TDF_coverage, 96.9, "%", 2026-12-14]
+        - [Pattern_count, 19400, count, 2026-12-14]
+        - [Compression_ratio, 58, x, 2026-12-14]
+    - id: S-402
+      title: "MBIST（482 instances）+ BIRA repair + 閘級模擬"
+      phase: DFT
+      effort_days: 5
+      progress: 85
+      status: in_progress
+      due: 2026-12-18
+      deps: []
+      specs:
+        - [MBIST_memory_coverage, ">=", 100, "%", "482/482"]
+        - [MBIST_GLS_pass, ">=", 100, "%", "gate-level SDF sim, 全 corner 中選 3"]
+        - [MBIST_test_time, "<=", 18, ms, "parallel groups, 200MHz"]
+      measured:
+        - [MBIST_memory_coverage, 99.6, "%", 2026-12-14]
+        - [MBIST_GLS_pass, 92, "%", 2026-12-14]
+        - [MBIST_test_time, 16.8, ms, 2026-12-14]
+    - id: S-403
+      title: "MCMM STA signoff（PrimeTime，14 scenarios，PBA + SI）"
+      phase: signoff
+      effort_days: 12
+      progress: 70
+      status: in_progress
+      due: 2027-01-06
+      deps: [S-404]
+      specs:
+        - [Setup_WNS_PBA, ">=", 0, ps, "所有 setup scenarios"]
+        - [Hold_WNS, ">=", 0, ps, "所有 hold scenarios"]
+        - [DRV_violations, "<=", 0, count, "max_tran/cap"]
+        - [MinPulse_ClockGating_viol, "<=", 0, count, "min pulse width / clock gating"]
+      measured:
+        - [Setup_WNS_PBA, -14, ps, 2026-12-14]
+        - [Hold_WNS, -9, ps, 2026-12-14]
+        - [DRV_violations, 6, count, 2026-12-14]
+        - [MinPulse_ClockGating_viol, 2, count, 2026-12-14]
+    - id: S-404
+      title: "Metal-only ECO（spare cell）：setup/hold fix 迭代"
+      phase: ECO
+      effort_days: 8
+      progress: 50
+      status: in_progress
+      due: 2027-01-08
+      deps: []
+      specs:
+        - [ECO_iterations_remaining, "<=", 2, count, "tapeout 前預算"]
+        - [Spare_cell_utilization, "<=", 85, "%", "dedicated spare cells"]
+        - [ECO_LEC_failing, "<=", 0, count, "Formality/Conformal ECO"]
+        - [Post_ECO_DRC, "<=", 0, count, "ECO 後 incremental DRC"]
+      measured:
+        - [ECO_iterations_remaining, 3, count, 2026-12-14]
+        - [Spare_cell_utilization, 78, "%", 2026-12-14]
+        - [ECO_LEC_failing, 0, count, 2026-12-14]
+    - id: S-405
+      title: "Physical signoff：Calibre DRC/LVS/ERC/antenna/density/DFM"
+      phase: signoff
+      effort_days: 6
+      progress: 35
+      status: in_progress
+      due: 2027-01-12
+      deps: [S-404]
+      specs:
+        - [DRC_violations, "<=", 0, count, "waiver 需 foundry 核可"]
+        - [LVS_mismatch, "<=", 0, count, ""]
+        - [Antenna_violations, "<=", 0, count, "含 ECO 後"]
+        - [Density_violations, "<=", 0, count, "metal density window"]
+      measured:
+        - [DRC_violations, 214, count, 2026-12-13]
+        - [LVS_mismatch, 0, count, 2026-12-13]
+        - [Antenna_violations, 17, count, 2026-12-13]
+        - [Density_violations, 41, count, 2026-12-13]
+    - id: S-406
+      title: "Package / PI / SI co-signoff（PDN impedance、SSO、package IR）"
+      phase: signoff
+      effort_days: 7
+      progress: 55
+      status: in_progress
+      due: 2026-12-30
+      deps: []
+      specs:
+        - [PDN_Z_target_flat, "<=", 3.1, mΩ, "DC~300MHz, ΔV=5%·0.75V, ΔI=12A"]
+        - [SSO_noise_pp, "<=", 50, mV, "LPDDR5 IO bank"]
+        - [Package_IR_drop, "<=", 15, mV, "BGA substrate"]
+      measured:
+        - [PDN_Z_target_flat, 3.6, mΩ, 2026-12-12]
+        - [SSO_noise_pp, 46, mV, 2026-12-12]
+        - [Package_IR_drop, 13, mV, 2026-12-12]
+    - id: S-407
+      title: "Tapeout checklist / mask data prep（dummy fill、seal ring、GDS merge、TSMC-Online 提交）"
+      phase: tapeout prep
+      effort_days: 4
+      progress: 15
+      status: in_progress
+      due: 2027-01-14
+      deps: [S-403, S-405]
+      specs: []
+      measured: []
+
+# -----------------------------------------------------------------------------
+- id: PRJ-R1
+  domain: rfic
+  name: "NR-TRX-N77 — Sub-6GHz 5G NR 收發機（n77/n78: 3.3–4.2GHz）RX Front-end + Fractional-N PLL + TX"
+  process: "TSMC N6RF（RF-MOM、thick top metal，EMX 擷取）"
+  phase: "Post-layout（EMX）共模擬 + 系統 EVM budget"
+  team_fte: 2.5
+  unlisted_load_pct: 0.58      # 清單外工作占比（支援其他 block、客戶/Apps 支援、文件、bring-up 準備、臨時需求）
+  milestones:
+    - {name: "Post-layout EM co-sim signoff（LNA/VCO/PLL）", date: 2027-01-29}
+    - {name: "Layout freeze", date: 2027-02-04}
+    - {name: "Tape-out（年後第一週）", date: 2027-02-26}
+  engineer:
+    id: eng_rf
+    name: "劉雅婷 (Tina Liu)"
+    title: "RFIC Design Engineer（4 年）"
+    style: >
+      學得快、細節多，但容易陷在單一電路最佳化而忽略系統層 budget；
+      不太敢主動提 schedule risk，主管需要逼問「如果這個 spec 做不到，system budget 還撐得住嗎」。
+  tools: [Cadence Virtuoso, Spectre RF (PSS/PNOISE/QPSS), Keysight ADS/GoldenGate, EMX/Momentum EM, Calibre xACT, MATLAB/Simulink (EVM budget), Python]
+  tasks:
+    - id: R-501
+      title: "LNA post-layout（EMX）：NF / Gain / S11 / IIP3（高增益模式）"
+      phase: post-layout sim
+      effort_days: 7
+      progress: 50
+      status: in_progress
+      due: 2027-01-12
+      deps: []
+      specs:
+        - [NF_worst, "<=", 2.0, dB, "3.3~4.2GHz, 含 ESD+bond, SS/125C"]
+        - [Gain_HG, ">=", 22, dB, "TT/25C 中心頻"]
+        - [S11_worst, "<=", -10, dB, "3.3~4.2GHz"]
+        - [IIP3_HG, ">=", -6, dBm, "two-tone 100kHz 間隔, 中心頻"]
+        - [Idc, "<=", 8.5, mA, "VDD=1.0V"]
+      measured:
+        - [NF_worst, 2.15, dB, 2026-12-11]
+        - [Gain_HG, 21.6, dB, 2026-12-11]
+        - [S11_worst, -9.1, dB, 2026-12-11]
+        - [IIP3_HG, -7.2, dBm, 2026-12-11]
+        - [Idc, 8.1, mA, 2026-12-11]
+    - id: R-502
+      title: "VCO（6.6–8.4GHz，÷2 → LO 3.3–4.2GHz）：相位雜訊 / 調頻範圍 / KVCO / FoM"
+      phase: post-layout sim
+      effort_days: 8
+      progress: 45
+      status: in_progress
+      due: 2027-01-08
+      deps: []
+      specs:
+        - [PN_1MHz_LO3p7G, "<=", -119, dBc/Hz, "÷2 後 LO=3.7GHz, PSS/PNOISE, TT/25C"]
+        - [Tuning_range, ">=", 26, "%", "6.6~8.4GHz + margin, 全 corner"]
+        - [KVCO_variation, "<=", 15, "%", "±, 整段頻率"]
+        - [VCO_FoM, ">=", 183, dBc/Hz, "VCO 核心 @1MHz"]
+        - [VCO_Idc, "<=", 9.0, mA, "VDD=0.9V"]
+      measured:
+        - [PN_1MHz_LO3p7G, -117.4, dBc/Hz, 2026-12-10]
+        - [Tuning_range, 25.1, "%", 2026-12-10]
+        - [KVCO_variation, 17, "%", 2026-12-10]
+        - [VCO_FoM, 181.7, dBc/Hz, 2026-12-10]
+        - [VCO_Idc, 8.8, mA, 2026-12-10]
+    - id: R-503
+      title: "Fractional-N ΔΣ PLL（ref 38.4MHz，MASH 1-1-1）：jitter / spur / lock time"
+      phase: design/sim
+      effort_days: 9
+      progress: 35
+      status: in_progress
+      due: 2027-01-15
+      deps: [R-502]
+      specs:
+        - [Jitter_rms_10k_100M, "<=", 90, fs, "整合 10kHz~100MHz, LO=3.7GHz"]
+        - [Frac_spur_inband, "<=", -58, dBc, "≤1MHz offset"]
+        - [Lock_time, "<=", 25, us, "跳頻 ±200MHz → 頻差<1kHz"]
+        - [PLL_PM, ">=", 55, deg, "loop BW≈600kHz"]
+      measured:
+        - [Jitter_rms_10k_100M, 104, fs, 2026-12-11]
+        - [Frac_spur_inband, -55, dBc, 2026-12-11]
+        - [Lock_time, 21, us, 2026-12-11]
+        - [PLL_PM, 58, deg, 2026-12-11]
+    - id: R-504
+      title: "TX chain（DAC→BBF→upconv→PA driver）+ 系統 EVM budget（NR 100MHz, 256QAM）"
+      phase: system/sim
+      effort_days: 8
+      progress: 30
+      status: in_progress
+      due: 2027-01-22
+      deps: [R-503]
+      specs:
+        - [EVM_rms_256QAM, "<=", -38, dB, "NR 100MHz, 30kHz SCS, TRX 自身 budget"]
+        - [ACLR_adj, ">=", 47, dBc, "含 PA driver 非線性 (AM-AM/AM-PM)"]
+        - [LO_leakage, "<=", -45, dBc, "校正後"]
+        - [Image_rejection, ">=", 40, dBc, "IQ calibration 後"]
+      measured:
+        - [EVM_rms_256QAM, -35.9, dB, 2026-12-09]
+        - [ACLR_adj, 45.2, dBc, 2026-12-09]
+        - [LO_leakage, -47, dBc, 2026-12-09]
+        - [Image_rejection, 38, dBc, 2026-12-09]
+    - id: R-505
+      title: "EM 建模與隔離（電感 Q、VCO↔LNA 耦合、基板雜訊、VCO pulling）"
+      phase: post-layout sim
+      effort_days: 6
+      progress: 40
+      status: in_progress
+      due: 2027-01-20
+      deps: []
+      specs:
+        - [VCO_tank_Q, ">=", 18, "", "7.5GHz, EMX"]
+        - [VCO_LNA_isolation, ">=", 50, dB, "7.4GHz 耦合 S21, 含 deep n-well/guard ring"]
+        - [VCO_pulling_spur, "<=", -60, dBc, "PA driver 輸出 pulling 情境"]
+      measured:
+        - [VCO_tank_Q, 16.5, "", 2026-12-08]
+        - [VCO_LNA_isolation, 46, dB, 2026-12-08]
+    - id: R-506
+      title: "ESD-RF co-design：LNA input ESD cap、HBM/CDM、PERC"
+      phase: layout
+      effort_days: 4
+      progress: 20
+      status: in_progress
+      due: 2027-01-26
+      deps: [R-501]
+      specs:
+        - [ESD_cap_LNA_in, "<=", 75, fF, "ESD + pad 總電容"]
+        - [ESD_HBM, ">=", 2000, V, "TLP/ESD sim"]
+        - [ESD_CDM, ">=", 500, V, "CDM sim"]
+      measured:
+        - [ESD_cap_LNA_in, 88, fF, 2026-12-07]

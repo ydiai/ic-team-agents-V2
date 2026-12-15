@@ -1,0 +1,92 @@
+name: "09:00 主管派工 (Manager assigns)"
+
+on:
+  schedule:
+    - cron: "0 1 * * 1-5"      # 台北 09:00（UTC+8），週一到週五；GitHub 排程可能延遲數分鐘
+  workflow_dispatch:
+    inputs:
+      date:
+        description: "模擬日期 YYYY-MM-DD（空白 = 今天，台北時間）"
+        required: false
+      force:
+        description: "假日也執行"
+        type: boolean
+        default: false
+      mock:
+        description: "Dry-run：不呼叫 Claude API"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+  issues: write
+
+concurrency:
+  group: mtk-state            # 與傍晚 workflow 共用，避免同時寫 state
+  cancel-in-progress: false
+
+env:
+  TZ: Asia/Taipei
+  PYTHONPATH: src
+  MTK_MODEL: ${{ vars.MTK_MODEL || 'openai/gpt-oss-120b' }}
+  MTK_TPM_LIMIT: ${{ vars.MTK_TPM_LIMIT || '8000' }}   # Groq 免費層 8000；升級 Dev tier 後把 repo variable 設為 0 即關閉節流與精簡模式
+
+jobs:
+  assign:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+
+      - name: Workday check
+        id: chk
+        env:
+          IN_DATE: ${{ inputs.date }}
+          IN_FORCE: ${{ inputs.force }}
+        run: |
+          args=()
+          [ -n "$IN_DATE" ] && args+=(--date "$IN_DATE")
+          [ "$IN_FORCE" = "true" ] && args+=(--force)
+          python -m mtkagents check "${args[@]}"
+
+      - name: Manager assigns today's work
+        if: steps.chk.outputs.workday == 'true'
+        id: assign
+        env:
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          IN_MOCK: ${{ inputs.mock }}
+          DAY: ${{ steps.chk.outputs.date }}
+        run: |
+          args=(--date "$DAY" --force)
+          [ "$IN_MOCK" = "true" ] && args+=(--mock)
+          python -m mtkagents assign "${args[@]}"
+
+      - name: Commit state and reports
+        if: steps.chk.outputs.workday == 'true'
+        env:
+          DAY: ${{ steps.chk.outputs.date }}
+        run: |
+          git config user.name "mtk-agents[bot]"
+          git config user.email "mtk-agents@users.noreply.github.com"
+          git add state reports
+          git diff --cached --quiet && exit 0
+          git commit -m "manager: 派工 $DAY"
+          for i in 1 2 3; do git pull --rebase -q && git push && break || sleep 5; done
+
+      - name: Open the daily issue
+        if: steps.chk.outputs.workday == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DAY: ${{ steps.chk.outputs.date }}
+        run: python scripts/gh_post.py issue --date "$DAY" --file "reports/$DAY/01_manager_assignment.md"
+
+      - name: Step summary
+        if: steps.chk.outputs.workday == 'true'
+        env:
+          DAY: ${{ steps.chk.outputs.date }}
+        run: head -c 900000 "reports/$DAY/01_manager_assignment.md" >> "$GITHUB_STEP_SUMMARY"

@@ -1,0 +1,27 @@
+{
+  "morning_brief": "今天重點兩件：一是 PRJ-S1 距 tape-out 只剩 21 個上班日，程式帳餘裕 -2.5 人天（紅燈），MCMM setup WNS -14ps 與 ECO 還剩 3 輪不能再拖，我會去跟 PD 借 1 位 ECO 支援；二是 PRJ-P1 的 PM 在 SS/-40C 只有 49°，跨 PVT 沒 sign-off 前不要談 transient 優化。License 部分 Virtuoso/EMX 週二下午常滿，大 job 請排在 12:00 前或 19:00 後。",
+  "projects": [
+    {
+      "project_id": "PRJ-P1",
+      "rag": "Y",
+      "rag_reason": "程式餘裕 +3 人天但 P-301 PM 49° 未達 55°，是 critical path；陳冠宇習慣只貼單一 corner 的 Bode。",
+      "yesterday_feedback": "Bode 只給 TT/25C 的 PM 61°。我要的是 SS/-40C/VIN=2.5V/VOUT=1.1V/8A，目前最後一次紀錄 49°。請補 fc 與 slope comp 比例，並貼 run ID。",
+      "assignments": [
+        {
+          "task_id": "P-301",
+          "priority": "P0",
+          "today_goal": "把 SS/-40C/VIN=2.5V 的 PM 拉到 ≥55°，並確認 D>50% 無次諧波振盪",
+          "acceptance_criteria": ["Phase margin ≥55° 且 GM ≥10 dB @ SS/-40C/VIN=2.5V/VOUT=1.1V/8A", "fc 落在 300~450kHz", "FF/150C/VIN=5.5V 同步貼結果", "貼 Bode 圖路徑與 run ID：run_YYYYMMDD_p301_*"],
+          "technical_guidance": ["先確認 Se ≥ 0.5·Sf：Sf=VOUT/L，L=0.33µH、VOUT=1.1V → Sf≈3.3A/µs；slope comp 至少 1.65A/µs 等效", "Spectre stb 要用 loop probe 在 comp 節點；PSS+PAC 與 averaged model 兩種結果差 >5° 要查 sampling delay 與 leading-edge blanking", "RHP zero 在高 D 條件下往下移：試 Cc 縮小 20% 並把 Rc 往上調，觀察 PM/fc 的 trade-off"],
+          "deliverables": ["Bode csv + png：/proj/prj_p1/loop/run_YYYYMMDD_p301_ss_m40/", "Confluence 頁面：loop margin 表（5 個 corner）"],
+          "eod_checkpoint": "18:00 前貼 corner 表（至少 SS/-40C、TT/25C、FF/150C）",
+          "support": ["Layout：current-sense 路徑寄生已更新？找 layout lead 確認版本"],
+          "risk_if_slip": "P-302 負載步階優化被卡住；2027-01-15 post-layout loop signoff 風險升高"
+        }
+      ],
+      "meetings": [{"time": "14:00", "title": "P-301 loop margin triage", "attendees": ["陳冠宇", "林建宏"], "agenda": "看 Bode、決定 Cc/Rc 調整方向"}],
+      "manager_actions": ["跟 CAD 要 Spectre 長 transient license 配額，避免 PSS 被擠掉"]
+    }
+  ],
+  "cross_project_notes": ["週三 14:00 跨部門 sync 前，各專案請把 blockers 更新到 Jira"]
+}

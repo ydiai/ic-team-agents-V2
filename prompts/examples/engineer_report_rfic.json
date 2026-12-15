@@ -1,0 +1,66 @@
+{
+  "project_id": "PRJ-R1",
+  "engineer_id": "eng_rf",
+  "summary": "R-502：把 VCO tank 電感改為 EMX 重新擷取後的 4-turn 版本並調整 varactor/cap-bank 比例，LO=3.7GHz 的 PN@1MHz 從 -117.4 改善到 -119.3 dBc/Hz（TT/25C，PSS/PNOISE），已達 -119 spec，但 VCO FoM 只有 181.7（spec 183）且 KVCO 變異仍 17%。Tuning range 25.1%→25.8%，仍差 0.2%。R-503 因 R-502 的 KVCO 變動需重算 loop filter，今天只做完線性模型 sanity。Blocker：EMX license 排隊 3 小時，影響 R-505 重跑。",
+  "hours": {"design": 4.5, "sim_wait": 2.5, "debug": 2.0, "meeting": 1.0, "doc": 0.5},
+  "task_updates": [
+    {
+      "task_id": "R-502",
+      "progress_after": 53,
+      "status": "in_progress",
+      "work_log": [
+        {"time": "09:10", "tool": "Confluence/Jira", "action": "讀主管回饋", "detail": "回應 Q1：PN 條件標明 LO=3.7GHz(÷2 後)、PSS harms=10、TT/25C；Q2：Tuning range 需含 SS/125C"},
+        {"time": "09:40", "tool": "EMX", "action": "重新擷取 VCO tank 電感 L1", "detail": "emx -e 3 -t 5 -v 1 --3d=* --sweep 1G 12G --sweep-step 100M vco_tank.gds VCO_TANK PDK_stack.proc → L1_4t.s2p；Q@7.5GHz 由 16.5 → 17.3"},
+        {"time": "10:30", "tool": "Spectre RF", "action": "PSS/PNOISE TT/25C", "detail": "bsub -q rf -n 16 spectre +aps +mt=16 vco_pss.scs；pss fund=7.4G harms=10 errpreset=conservative；pnoise start=1k stop=100M"},
+        {"time": "13:20", "tool": "python_calc", "action": "FoM 核對", "detail": "VCO 輸出 PN = LO PN + 6 dB = -113.3 dBc/Hz @7.4GHz；P=8.8mA×0.9V=7.92mW → FoM=181.7"},
+        {"time": "15:00", "tool": "ADE-XL", "action": "SS/125C tuning range sweep", "detail": "cap-bank code 0~31 × Vtune 0.1~0.8V；最低頻 6.61GHz、最高頻 8.37GHz（SS/125C）→ range 23.5%"},
+        {"time": "17:10", "tool": "LSF", "action": "SS/125C PN 工作排隊", "detail": "license 排隊 (lmstat: Virtuoso_Multi_mode 0 free)，明天 09:00 前才會跑完"}
+      ],
+      "findings": [
+        "PN 改善 1.9 dB 主要來自 tank Q 上升（16.5→17.3）；Leeson 估計 ΔPN≈20log(17.3/16.5)=0.4 dB，不足以解釋 1.9 dB，其餘來自 tail current noise 下降（把 tail 電阻 degeneration 加大，gm 噪聲轉換降低）→ 需用 PNOISE contributor summary 驗證。",
+        "FoM 未達 183 的主因是功耗：8.8mA；若把 Idc 提高到 9.0mA，PN 可再改善約 0.2 dB，但 VCO_Idc spec 上限 9.0mA 已無空間 → FoM 要靠 Q 再往上，或接受 spec 微調（需與主管/系統討論）。",
+        "SS/125C tuning range 23.5%，比 TT 低 1.6 個百分點，因為 varactor 與 MoM cap 的 corner 偏移；cap-bank LSB 需要多 1 bit 或調大 overlap。"
+      ],
+      "design_changes": [
+        {"block": "VCO tank", "change": "L1 由 3.5 turn 改 4 turn（0.62nH→0.68nH），cap-bank 總量減少 6%", "reason": "提升 Q 並維持 7.4GHz 中心頻", "expected_impact": "PN -1.9dB；面積 +3%；與 LNA 距離縮小，隔離度需重驗（R-505）"},
+        {"block": "VCO tail", "change": "tail MOS 加 source degeneration 120Ω", "reason": "降低 tail noise upconversion", "expected_impact": "Vdd headroom -40mV，起振餘裕下降，需 startup 模擬"}
+      ],
+      "metrics": [
+        {"name": "PN_1MHz_LO3p7G", "value": -119.3, "unit": "dBc/Hz", "condition": "LO=3.7GHz (÷2), PSS/PNOISE harms=10, TT/25C, post-layout RC+EMX L1", "provenance": "roleplay", "run_id": "run_20261215_r502_pnoise_tt25", "log_path": "/proj/prj_r1/rf/vco/run_20261215_r502_pnoise_tt25/pnoise.out"},
+        {"name": "Tuning_range", "value": 25.8, "unit": "%", "condition": "TT/25C, code 0~31", "provenance": "roleplay", "run_id": "run_20261215_r502_tune_tt25", "log_path": "/proj/prj_r1/rf/vco/run_20261215_r502_tune_tt25/tune.out"},
+        {"name": "VCO_FoM", "value": 181.7, "unit": "dBc/Hz", "condition": "f0=7.4GHz, Δf=1MHz, P=7.92mW", "provenance": "calc", "run_id": "", "log_path": ""}
+      ],
+      "artifacts": [
+        {"filename": "vco_pss.scs", "language": "spice", "note": "PSS/PNOISE 設定（節錄）", "content": "simulator lang=spectre\nglobal 0\ninclude \"vco_post_layout.scs\"\nsection tt_25 { }\nPSS  pss fund=7.4G harms=10 errpreset=conservative tstab=20n \\\n     maxacfreq=100G saveinit=yes\nPN   pnoise (vout_p vout_n) start=1k stop=100M dec=20 \\\n     maxsideband=10 noisetype=sampled \\\n     oprobe=vtune_src iprobe=none\nsave vout_p vout_n vtune"}
+      ]
+    },
+    {
+      "task_id": "R-503",
+      "progress_after": 37,
+      "status": "in_progress",
+      "work_log": [
+        {"time": "11:30", "tool": "python_calc", "action": "loop filter 重算", "detail": "KVCO 平均 1.2GHz/V、變異 ±17%；Icp=400µA, N=96.4 (7.4G/76.8M)；PM 58°→52°（KVCO +17% corner）"},
+        {"time": "16:00", "tool": "Spectre RF", "action": "PLL 線性相位域模型", "detail": "MATLAB/Simulink PLL noise model：in-band floor -110 dBc/Hz、VCO 在 600kHz 交叉；integrated jitter 10k~100M = 101 fs"}
+      ],
+      "findings": ["PM 在 KVCO +17% 時掉到 52°，低於 55° spec → 需降低 Icp 或移動 zero；R-502 的 KVCO 變異是上游根因。"],
+      "metrics": [
+        {"name": "Jitter_rms_10k_100M", "value": 101, "unit": "fs", "condition": "LO=3.7GHz, phase-domain model, TT/25C", "provenance": "roleplay", "run_id": "run_20261215_r503_pllmodel", "log_path": "/proj/prj_r1/rf/pll/run_20261215_r503_pllmodel/jitter.txt"}
+      ]
+    }
+  ],
+  "blockers": [
+    {"title": "EMX / Virtuoso Multi-mode license 排隊 3 小時", "impact": "R-505 耦合重跑與 R-502 SS/125C PN 延後到明天", "needs_from": "CAD（license 調度）", "workaround": "把 SS/125C 縮成 5 個 cap-bank code 取樣先跑", "needed_by": "明天 09:00"}
+  ],
+  "decisions_needed": ["VCO FoM 183 目標是否可接受 182？若不可，需要 Idc 預算由 9.0 mA 放寬到 9.5 mA"],
+  "risks": ["PLL jitter 101 fs 仍高於 90 fs spec，主因 VCO 在 600kHz 以上的噪聲；若 R-502 無法再降 1 dB，需要提高 loop BW（但 spur 惡化）"],
+  "toolchain_issues": ["EMX license peak 時段不足；Spectre RF multi-mode 同時只有 4 個 license"],
+  "eta_confidence": [
+    {"task_id": "R-502", "due": "2027-01-08", "confidence_pct": 65, "comment": "PN 已達標，但 FoM/KVCO/Tuning range 仍 3 項未達"},
+    {"task_id": "R-503", "due": "2027-01-15", "confidence_pct": 50, "comment": "依賴 R-502 的 KVCO 與 PN；jitter 目前 101fs vs 90fs"}
+  ],
+  "tomorrow_plan": [
+    {"task_id": "R-502", "plan": "09:00 取 SS/125C PN 結果；PNOISE contributor summary 驗證 tail noise 下降；cap-bank 增 1 bit 評估"},
+    {"task_id": "R-503", "plan": "重算 loop filter（KVCO ±17%），目標 PM≥55° 且 jitter≤95fs"}
+  ],
+  "requests_to_manager": ["幫忙跟 CAD 要明天 8:30~12:00 的 EMX license reservation"]
+}
